@@ -159,6 +159,19 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     // MARK: - ViewportGestureDelegate
 
+    func orbitPivot(at point: CGPoint) -> SIMD3<Float>? {
+        guard let ray = ray(at: point) else { return nil }
+        let scene = viewModel.scene
+        let hit = HitTester.pickBody(ray: ray, in: scene)?.worldPoint
+        if let hit { return hit }
+        let solids = scene.bodies
+            .filter { !$0.isTranslucent && !$0.isGhost }
+            .compactMap { OrbitPivot.solid(mesh: $0.renderMesh, model: $0.modelMatrix) }
+        return OrbitPivot.choose(touch: point, hit: nil, solids: solids) { world in
+            self.worldToScreen(world).map { CGPoint(x: $0.x, y: $0.y) }
+        }
+    }
+
     private var gizmoDrag: GizmoDragSession?
     private var dragStartPoint: CGPoint = .zero
 

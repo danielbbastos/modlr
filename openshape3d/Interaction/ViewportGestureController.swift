@@ -32,6 +32,9 @@ protocol ViewportGestureDelegate: AnyObject {
     func gestureDragBegan(at point: CGPoint, isPencil: Bool, isFinger: Bool) -> Bool
     func gestureDragChanged(at point: CGPoint)
     func gestureDragEnded(at point: CGPoint)
+    /// The point an orbit that starts at `point` turns about (`OrbitPivot`);
+    /// nil turns it about the camera target.
+    func orbitPivot(at point: CGPoint) -> SIMD3<Float>?
     /// Long-press (plan §B13, spec §8.3): Select Through popup listing every
     /// body under the point through depth.
     func gestureLongPressed(at point: CGPoint)
@@ -62,6 +65,8 @@ final class ViewportGestureController: NSObject {
     var cameraChanged: (() -> Void)?
 
     private var lastPanLocation: CGPoint = .zero
+    /// What the current orbit turns about, chosen when it starts.
+    private var orbitPivot: SIMD3<Float>?
     private var lastTwoFingerLocation: CGPoint = .zero
     private var twoFingerPan = TwoFingerPanTracker()
     private weak var orbitRecognizer: UIPanGestureRecognizer?
@@ -220,6 +225,7 @@ final class ViewportGestureController: NSObject {
             lastPanLocation = start
             dragClaimed = delegate?.gestureDragBegan(at: start, isPencil: orbitTouchIsPencil,
                                                      isFinger: orbitTouchIsFinger) ?? false
+            orbitPivot = dragClaimed || orbitTouchIsPencil ? nil : delegate?.orbitPivot(at: start)
             if dragClaimed, start != location {
                 delegate?.gestureDragChanged(at: location)
                 redraw()
@@ -237,7 +243,8 @@ final class ViewportGestureController: NSObject {
                     height: location.y - lastPanLocation.y
                 )
                 lastPanLocation = location
-                renderer.camera.orbit(deltaPixels: delta, viewportSize: view.bounds.size)
+                renderer.camera.orbit(deltaPixels: delta, viewportSize: view.bounds.size,
+                                      pivot: orbitPivot)
                 redraw()
                 cameraChanged?()
             }
@@ -344,13 +351,15 @@ final class ViewportGestureController: NSObject {
                 for: button,
                 shift: gesture.modifierFlags.contains(.shift),
                 control: gesture.modifierFlags.contains(.control))
+            orbitPivot = mouseNavigationAction == .orbit ? delegate?.orbitPivot(at: location) : nil
         case .changed:
             guard mouseNavigating else { return }
             let delta = CGSize(width: location.x - lastTwoFingerLocation.x,
                                height: location.y - lastTwoFingerLocation.y)
             lastTwoFingerLocation = location
             switch mouseNavigationAction {
-            case .orbit: renderer.camera.orbit(deltaPixels: delta, viewportSize: view.bounds.size)
+            case .orbit: renderer.camera.orbit(deltaPixels: delta, viewportSize: view.bounds.size,
+                                               pivot: orbitPivot)
             case .pan: renderer.camera.pan(deltaPixels: delta, viewportSize: view.bounds.size)
             }
             redraw()

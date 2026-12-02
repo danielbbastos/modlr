@@ -131,6 +131,27 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
 
     // MARK: - Navigation
 
+    /// Orbit about `pivot` instead of the target: the eye and the target turn
+    /// about it by the same turntable rotation (azimuth about world Y, then
+    /// elevation about the old screen-right axis), so the pivot keeps its
+    /// place on screen while the view turns (`OrbitPivot`).
+    mutating func orbit(deltaPixels: CGSize, viewportSize: CGSize, pivot: SIMD3<Float>?) {
+        guard let pivot else {
+            orbit(deltaPixels: deltaPixels, viewportSize: viewportSize)
+            return
+        }
+        let oldAzimuth = azimuth, oldElevation = elevation
+        orbit(deltaPixels: deltaPixels, viewportSize: viewportSize)
+        let dAz = azimuth - oldAzimuth, dEl = elevation - oldElevation
+        guard dAz != 0 || dEl != 0 else { return }
+        // Raising the elevation turns the eye about −right (toward +Y);
+        // the azimuth turns it about +Y.
+        let right = SIMD3<Float>(cos(oldAzimuth), 0, -sin(oldAzimuth))
+        let turn = simd_quatf(angle: dAz, axis: SIMD3(0, 1, 0))
+            * simd_quatf(angle: dEl, axis: -right)
+        target = pivot + turn.act(target - pivot)
+    }
+
     mutating func orbit(deltaPixels: CGSize, viewportSize: CGSize) {
         guard viewportSize.width > 0, viewportSize.height > 0 else { return }
         let sensitivity: Float = 2 * .pi / Float(min(viewportSize.width, viewportSize.height))
