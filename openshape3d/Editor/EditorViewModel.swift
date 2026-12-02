@@ -4853,23 +4853,31 @@ final class EditorViewModel {
     /// reopen that feature. False when no blend made it.
     private func beginBlendEditFromFace(body: Body, seedTriangle: Int) -> Bool {
         let mesh = body.render
-        let triangles: [Int]
+        // Candidate faces, widest first. A body without kernel edges (a mesh
+        // body) has no wall where a round meets its flat neighbours
+        // tangentially, so its smooth region floods across them and lies far
+        // from the crease; the tapped facet strip alone then stands for the
+        // round. It cannot misfire on a big flat face: that strip is the
+        // whole face, which no blend is that close to.
+        var candidates: [[Int]] = []
+        let planar = FaceTopology.planarFace(in: mesh, seedTriangle: seedTriangle)?.triangles
         if let smooth = FaceTopology.smoothRegion(in: mesh, seedTriangle: seedTriangle), smooth.isCurved {
-            triangles = smooth.triangles
-        } else if let face = FaceTopology.planarFace(in: mesh, seedTriangle: seedTriangle) {
-            triangles = face.triangles
-        } else {
-            return false
+            candidates.append(smooth.triangles)
+            if mesh.kernelEdgeSegments == nil, let planar { candidates.append(planar) }
+        } else if let planar {
+            candidates.append(planar)
         }
-        var points: [SIMD3<Double>] = []
-        points.reserveCapacity(triangles.count * 3)
-        for t in triangles {
-            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+        for triangles in candidates {
+            var points: [SIMD3<Double>] = []
+            points.reserveCapacity(triangles.count * 3)
+            for t in triangles {
+                for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+            }
+            if let id = session.document.features.blendFeature(forBody: body.id, facePoints: points) {
+                return beginBlendEdit(id)
+            }
         }
-        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points) else {
-            return false
-        }
-        return beginBlendEdit(id)
+        return false
     }
 
     /// The tapped edge, when it is a smooth (tangent) one, if a fillet of

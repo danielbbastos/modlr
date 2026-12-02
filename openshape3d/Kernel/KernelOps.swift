@@ -704,23 +704,30 @@ nonisolated extension KernelOps {
             // Center on the inward bisector at r/sin(h), h = half the angle
             // between the face tangents — the inscribed circle tangent to both
             // faces (cos 2h = tA·tB; same math as cornerWedge via normals).
+            // It touches each face r/tan(h) from the edge, which is r only on
+            // a right angle: starting the arc at `sa` (a full r out) swung an
+            // oversized arc and gouged the faces of any other crease.
             let cosT = max(-0.999, min(0.999, simd_dot(frame.tA, frame.tB)))
             let sinHalf = max(((1 - cosT) / 2).squareRoot(), 1e-3)
+            let cosHalf = ((1 + cosT) / 2).squareRoot()
             let center = apex + bis * (amount / sinHalf)
-            var u = sa - center
-            let w = sb - center
+            let reach = amount * cosHalf / sinHalf
+            let ta = apex + frame.tA * reach
+            let tb = apex + frame.tB * reach
+            var u = ta - center
+            let w = tb - center
             let cross = simd_cross(u, w)
             let crossLen = simd_length(cross)
             guard crossLen > 1e-12 else { return nil }
             let axis = cross / crossLen
             let angle = atan2(crossLen, simd_dot(u, w))
-            var points = [apexOut, sa]
+            var points = [apexOut, ta]
             let rot = simd_quatd(angle: angle / Double(arcSteps), axis: axis)
             for _ in 1..<arcSteps {
                 u = rot.act(u)
                 points.append(center + u)
             }
-            points.append(sb)
+            points.append(tb)
             return points
         }
 
@@ -882,13 +889,10 @@ nonisolated extension KernelOps {
             return wedge.polygons.isEmpty ? nil : wedge
         }
 
-        // Fillet: parallelogram corner minus the tangent cylinder.
-        let far = apex + tA * setback + tB * setback
-        var corner = extrudeSection([apex, sa, far, sb])
-        if corner.polygons.isEmpty { return nil }
-
-        // Cylinder tangent to both faces, on the inward bisector at distance
-        // radius / sin(halfAngle) from the apex. cos(2·halfAngle) = nA·nB.
+        // Fillet: the cylinder tangent to both faces sits on the inward
+        // bisector at radius / sin(halfAngle) from the apex, and touches each
+        // face radius / tan(halfAngle) from the edge — `radius` itself only
+        // on a right angle. cos(2·halfAngle) = −nA·nB.
         let cosFull = max(-0.999, min(0.999, simd_dot(nA, nB)))
         let halfAngle = (Double.pi - acos(cosFull)) / 2
         let sinHalf = max(sin(halfAngle), 1e-3)
@@ -897,6 +901,18 @@ nonisolated extension KernelOps {
         guard bl > 1e-6 else { return nil }
         bis /= bl
         let center = apex + bis * (radius / sinHalf)
+        // Remove the kite (apex, tangent A, centre, tangent B) minus the
+        // cylinder. Cutting back the full radius along each face — what this
+        // did before — is right only at 90°: on the 135° crease beside a
+        // chamfer it gouged a concave cove into both faces and left slivers
+        // overlapping the round. Past the chord the kite is two radii and
+        // the chord, all inside the disc, so the cylinder takes it back
+        // whatever the angle; at 90° it is the old parallelogram exactly.
+        let reach = radius * cos(halfAngle) / sinHalf
+        let ta = apex + tA * reach
+        let tb = apex + tB * reach
+        var corner = extrudeSection([apex, ta, center, tb])
+        if corner.polygons.isEmpty { return nil }
         // Center the cylinder along the edge to match Euclid's centered
         // extrusion of the corner parallelogram (base sits depth/2 back).
         let cyl = cylinderAlongAxis(
