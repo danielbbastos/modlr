@@ -603,6 +603,78 @@ nonisolated enum FaceTopology {
     /// fits no cylinder, so all 4,608 of its triangles paid a full rebuild
     /// each and `faceTable` took ~65 SECONDS. A revolved circle was therefore
     /// a minute-long hang on a completely ordinary operation.
+    /// `triangles` split along the kernel's own edges: one group per kernel
+    /// face. A face picked from the render mesh is every coplanar triangle
+    /// joined to the tap, so it can span two kernel faces the solid keeps
+    /// apart — a strip snapped flush to a part's end leaves its cap and the
+    /// part's end as two faces a micron apart, with a seam between them.
+    /// Without kernel edges on the mesh (a mesh body) the selection is one
+    /// group. Groups come largest first. The selection's plane tolerance
+    /// also takes in the first facet strip of a round beside the face; such
+    /// a strip is its own group, and `flatGroups` leaves it out.
+    static func kernelFaceGroups(of triangles: [Int], in mesh: RenderMesh) -> [[Int]] {
+        guard let segments = mesh.kernelEdgeSegments, triangles.count > 1 else {
+            return triangles.isEmpty ? [] : [triangles]
+        }
+        var walls = Set<EdgeKey>()
+        var i = 0
+        while i + 1 < segments.count { walls.insert(EdgeKey(segments[i], segments[i + 1])); i += 2 }
+        let members = Set(triangles)
+        let adjacency = edgeAdjacency(in: mesh)
+        func corners(_ t: Int) -> [SIMD3<Float>] {
+            (0..<3).map { mesh.positions[Int(mesh.indices[t * 3 + $0])] }
+        }
+        var claimed = Set<Int>()
+        var groups: [[Int]] = []
+        for seed in triangles where !claimed.contains(seed) {
+            var group: [Int] = []
+            var queue = [seed]
+            claimed.insert(seed)
+            while let t = queue.popLast() {
+                group.append(t)
+                let p = corners(t)
+                for edge in [EdgeKey(p[0], p[1]), EdgeKey(p[1], p[2]), EdgeKey(p[2], p[0])]
+                where !walls.contains(edge) {
+                    for nb in adjacency[edge] ?? [] where members.contains(nb) && !claimed.contains(nb) {
+                        claimed.insert(nb)
+                        queue.append(nb)
+                    }
+                }
+            }
+            groups.append(group.sorted())
+        }
+        func area(_ group: [Int]) -> Float {
+            group.reduce(0) { sum, t in
+                let p = corners(t)
+                return sum + simd_length(simd_cross(p[1] - p[0], p[2] - p[0]))
+            }
+        }
+        return groups.map { ($0, area($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    /// The kernel faces of a picked flat face that really lie in its plane:
+    /// the largest group, plus every other group whose corners all sit
+    /// within `tolerance` of the largest one's plane along `normal`. Coplanar
+    /// faces a boolean fused with its fuzzy tolerance (≈1e-5 mm) pass; the
+    /// facets of a neighbouring round, which stand off the plane by its
+    /// chord sag (≥2e-4 mm on the armrest plate), do not.
+    static func flatGroups(of triangles: [Int], in mesh: RenderMesh,
+                           normal: SIMD3<Float>, tolerance: Float = 5e-5) -> [[Int]] {
+        let groups = kernelFaceGroups(of: triangles, in: mesh)
+        guard let main = groups.first, groups.count > 1 else { return groups }
+        let n = simd_normalize(normal)
+        func offsets(_ group: [Int]) -> [Float] {
+            group.flatMap { t in
+                (0..<3).map { simd_dot(n, mesh.positions[Int(mesh.indices[t * 3 + $0])]) }
+            }
+        }
+        let mainOffsets = offsets(main)
+        let plane = mainOffsets.reduce(0, +) / Float(mainOffsets.count)
+        return [main] + groups.dropFirst().filter { group in
+            offsets(group).allSatisfy { abs($0 - plane) <= tolerance }
+        }
+    }
+
     private static func edgeAdjacency(in mesh: RenderMesh) -> [EdgeKey: [Int]] {
         // Memoised on the mesh: a face tap asks for it five or six times
         // (edge test, blend lookup, cylinder fit, planar face, smooth region).

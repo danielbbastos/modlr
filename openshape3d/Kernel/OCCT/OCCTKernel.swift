@@ -968,19 +968,41 @@ nonisolated enum OCCTKernel {
     static func pushPullResult(_ handle: BRepHandle, face: PlanarFace,
                                render: RenderMesh, distance: Double)
         -> Result<BRepHandle, OCCTOpError> {
-        guard abs(distance) > 1e-9,
-              let point = interiorPoint(of: face.triangles, in: render) else {
+        guard abs(distance) > 1e-9 else {
             return .failure(.kernelRefused(L("nothing to push or pull")))
         }
         let n = simd_normalize(SIMD3<Double>(
             Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
         let tolerance = matchTolerance(for: handle)
-        if let carried = pushPullCarryingRounds(handle, point: point, normal: n,
-                                                distance: distance, tolerance: tolerance) {
-            return .success(carried)
+        // The picked face may be several coplanar kernel faces (see
+        // `FaceTopology.kernelFaceGroups`). Moving only the one under the
+        // largest triangle left the rest standing — half a strip's end
+        // pushed back, a step where the seam was. Move each of them: the
+        // faces do not overlap, so each one's prism is its own.
+        let points = FaceTopology.flatGroups(of: face.triangles, in: render, normal: face.normal)
+            .compactMap { interiorPoint(of: $0, in: render) }
+        guard !points.isEmpty else {
+            return .failure(.kernelRefused(L("nothing to push or pull")))
         }
-        return plainPushPull(handle, point: point, normal: n,
-                             distance: distance, tolerance: tolerance)
+        var current = handle
+        for (index, point) in points.enumerated() {
+            if let carried = pushPullCarryingRounds(current, point: point, normal: n,
+                                                    distance: distance, tolerance: tolerance) {
+                current = carried
+                continue
+            }
+            switch plainPushPull(current, point: point, normal: n,
+                                 distance: distance, tolerance: tolerance) {
+            case let .success(moved):
+                current = moved
+            case .failure(.noTargetMatched(_)) where index > 0:
+                // Not a flat face of the solid after all: leave it.
+                continue
+            case let .failure(error):
+                return .failure(error)
+            }
+        }
+        return .success(current)
     }
 
     /// The body with the face's rounds removed, and where they were. It

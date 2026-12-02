@@ -246,6 +246,44 @@ final class FacePushPullLocalityTests: XCTestCase {
                        accuracy: 1e-3 * section)
     }
 
+    /// Report (2026-12-02, video): a 1 mm strip sketched over the rim strip
+    /// and extruded onto the plate; one end pushed in cleanly, the other left
+    /// a step. The sketch snapped a hair off the plate's end (1e-6 mm here),
+    /// so the kernel kept the strip's cap and the plate's end as two faces
+    /// with a seam, while the tap selected both as one 10.29 mm² face. The
+    /// push moved only one of them. Both move now, at either end.
+    func testAStripEndAHairOffThePartsEndMovesAsOneFace() throws {
+        let plate = try plateBody()
+        let top = SketchPlane(origin: SIMD3(0, 2.5, 0), xAxis: SIMD3(1, 0, 0),
+                              yAxis: SIMD3(0, 0, -1))
+        for end in [17.0, 17.000001, 16.999999] {
+            let rect = Profile(loop: [SIMD2(0.5, -42), SIMD2(4.5, -42),
+                                      SIMD2(4.5, -end), SIMD2(0.5, -end)],
+                               kind: .polygonal, sourceEntityIDs: [])
+            guard case let .cut(merged) = ExtrudeCutKit.cut(
+                plate, outer: rect, holes: [], extras: [], plane: top,
+                distance: 1, symmetric: false, kind: .union)
+            else { return XCTFail("the union stays on the kernel (end \(end))") }
+            let brep = try XCTUnwrap(merged.brep)
+            let before = OCCTKernel.volume(brep)
+            let cap = try XCTUnwrap(planarFaces(of: merged).first { face in
+                face.normal.z < -0.99 && abs(KernelOps.faceCentroidPoint(face).z - 17) < 0.01
+                    && MeasureKit.area(of: Profile(loop: face.outline, kind: .polygonal,
+                                                   sourceEntityIDs: [])) > 10
+            }, "the tap selects the whole 10.29 mm² end (end \(end))")
+            // The whole end's section: the rim strip's (with its rounds) plus
+            // the 4 × 1 strip on top. Measured on the flush case.
+            let perMM = 11.546
+            for distance in [-3.7, 4.8] {
+                let moved = try OCCTKernel.pushPullResult(
+                    brep, face: cap, render: merged.render, distance: distance).get()
+                XCTAssertEqual(OCCTKernel.volume(moved) - before, distance * perMM,
+                               accuracy: 0.01 * abs(distance) * perMM,
+                               "end \(end), distance \(distance): the whole end moves")
+            }
+        }
+    }
+
     // MARK: Mesh path (mesh-only bodies, the drag preview, history replay)
 
     private func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> Profile {
