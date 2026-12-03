@@ -69,14 +69,30 @@ nonisolated enum OffsetFaceKit {
         /// Planar faces: the solid's thickness across the face, to the nearest
         /// antiparallel face behind it. Nil when there is none.
         var thickness: Double?
+        /// The Fillet feature whose round this face is, when it is one.
+        /// Shapr3D's Offset Face on a fillet's round offers Radius (the
+        /// default: the fillet's own radius changes, the round stays tangent
+        /// to its neighbours) and Offset (the round and the faces tangent to
+        /// it move along the normal, the round concentric).
+        var fillet: FeatureID? = nil
 
         /// The distance types the bar offers for this face.
         var distanceTypes: [DistanceType] {
             switch surface {
             case .planar: return thickness != nil ? [.offset, .total] : [.offset]
-            case .cylinder: return [.offset, .radius, .diameter]
+            case .cylinder: return fillet != nil ? [.radius, .offset] : [.offset, .radius, .diameter]
             case .curved: return [.offset]
             }
+        }
+
+        /// The type the bar opens on: a fillet's round opens on its Radius.
+        var defaultDistanceType: DistanceType {
+            fillet != nil && distanceTypes.contains(.radius) ? .radius : .offset
+        }
+
+        /// Radius on a fillet's round edits the fillet, not the surface.
+        func editsFilletRadius(_ type: DistanceType) -> Bool {
+            fillet != nil && type == .radius
         }
     }
 
@@ -125,6 +141,28 @@ nonisolated enum OffsetFaceKit {
                       normal: convex ? radial : -radial,
                       surface: .cylinder(radius: cyl.radius, convex: convex),
                       signature: SignatureNaming.signature(cylinder: cyl), thickness: nil)
+    }
+
+    /// A curved pick whose mesh would not fit a cylinder (a fillet's round
+    /// trimmed at a slant by a chamfer, a short arc) but whose B-rep face IS a
+    /// cylinder of `radius`: the target the cylinder fit would have given, so
+    /// the bar offers Radius and the offset can be recorded. `signature` is
+    /// the kernel's own (body-local). Convexity is read off the picked
+    /// triangles: on a boss or a convex round the normals spread apart along
+    /// the surface, on a hole's wall they close in.
+    static func cylinder(upgrading target: Target, radius: Double, signature: FaceSignature,
+                         in mesh: RenderMesh) -> Target {
+        guard radius > 1e-9, let seed = target.triangles.first,
+              let base = triangle(seed, in: mesh) else { return target }
+        var spread = 0.0
+        for t in target.triangles.dropFirst() {
+            guard let tri = triangle(t, in: mesh) else { continue }
+            spread += simd_dot(tri.centroid - base.centroid, tri.normal - base.normal)
+        }
+        var upgraded = target
+        upgraded.surface = .cylinder(radius: radius, convex: spread >= 0)
+        upgraded.signature = signature
+        return upgraded
     }
 
     /// A point on a face a `FaceRef` resolved to, in `mesh`'s (body-local)

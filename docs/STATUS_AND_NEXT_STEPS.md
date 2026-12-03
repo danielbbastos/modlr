@@ -23,6 +23,42 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-03, Offset Face on a fillet's round: Radius and Offset
+
+Reference recordings (Shapr3D): a tap on a fillet's round opens Offset Face
+with Distance Type **Radius** (default — the fillet resizes, staying tangent;
+"the blend radius must have a positive value" at zero) and **Offset** (the
+round and the faces tangent to it move together, the round concentric
+R + d). A chamfer's bevel offsets like any flat face.
+
+- **Was broken:** on a round meeting a chamfer, the mesh fitted no cylinder
+  (`.curved`, no `FaceSignature`), so the bar had no Radius and Apply was
+  refused ("Only flat and cylindrical faces…"); and the distance test in
+  `FeatureGraph.blendFeature` missed the fillet, so the round did not
+  reopen it either.
+- **Now:** `EditorViewModel.offsetFaceTarget` upgrades a curved pick from the
+  B-rep (`OffsetFaceKit.cylinder(upgrading:…)`: kernel radius and signature,
+  convexity from the picked facets) and tags a convex round with its Fillet
+  (`Target.fillet`), found by the face's kernel name first
+  (`blendFeature(body:triangles:seedTriangle:)`, distance test as fallback).
+  Such a target offers `[.radius, .offset]` and opens on Radius; Radius
+  previews through `session.previewBodies(editing:to:)` and commits with
+  `session.editFeature` (one "Edit Feature" undo, no Offset Face node); the
+  arrow reads "R 20 mm". The tap tries Offset Face first; the blend edit
+  reopens only when Offset Face cannot record the face (mesh bodies, torus
+  rounds). Switching Radius ⇄ Offset rebuilds the preview.
+- **Verified** live (iPad Air, Debug): hexagon 100 × 40, chamfer 10, R13
+  fillet beside it — Radius 20 → R20, 3 features, −2 524 mm³; Offset +5 →
+  R25 with top and front +5 (bounds 100 × 45 × 91.6), recorded, `check`
+  valid; chamfer bevel opens plain Offset Face. `OffsetFaceTests` 17 / 17.
+- **Dev note:** the local project's bundle id is `pt.tachyon.openshape3d`
+  and the shared scheme builds Release — pass `-configuration Debug` and
+  launch that bundle id, or the bridge (Debug-only) is absent / the old
+  `com.laan.labs` install answers.
+- **Not done:** no "Edit Fillet" chip in the bar (History ▸ Edit Edges still
+  reopens the full fillet edit); a drag past zero in Radius shows the refusal
+  rather than clamping; full unit suite not rerun.
+
 ## Mission log — 2026-12-02, Offset Face is what a face tap opens
 
 Shapr3D's manual: selecting a face activates Offset Face, not Extrude.

@@ -392,4 +392,74 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertEqual(target(.planar).distanceTypes, [.offset])
         XCTAssertEqual(target(.curved).distanceTypes, [.offset])
     }
+
+    // MARK: A fillet's round (Shapr3D: Radius first, Offset one menu away)
+
+    func testAFilletsRoundOpensOnItsRadius() {
+        var round = target(.cylinder(radius: 13, convex: true))
+        XCTAssertEqual(round.defaultDistanceType, .offset, "a plain boss opens on Offset")
+        round.fillet = FeatureID()
+        XCTAssertEqual(round.distanceTypes, [.radius, .offset])
+        XCTAssertEqual(round.defaultDistanceType, .radius)
+        XCTAssertTrue(round.editsFilletRadius(.radius))
+        XCTAssertFalse(round.editsFilletRadius(.offset))
+        // The arrow moves out → the radius grows; to zero → no value.
+        XCTAssertEqual(OffsetFaceKit.value(for: 2, type: .radius, target: round), 15)
+        XCTAssertEqual(OffsetFaceKit.value(for: -13, type: .radius, target: round), 0)
+    }
+
+    /// The round of an R2 fillet on a box, picked as a bare curved region
+    /// (what the mesh gives when no cylinder fits, as on a round cut at a
+    /// slant by a chamfer), upgraded from the kernel's own face.
+    func testACurvedPickOnAKernelCylinderBecomesAConvexCylinder() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 10, height: 10), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let edgeMid = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let rounded = try OCCTKernel.filletResult(
+            box, at: [edgeMid], radius: 2, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let part = try body(rounded)
+        // Middle of the round: 2 mm in from both faces, out along 45°.
+        let onRound = SIMD3((b.min.x + b.max.x) / 2,
+                            b.max.y - 2 + 2 * 0.5.squareRoot(),
+                            b.max.z - 2 + 2 * 0.5.squareRoot())
+        var nearest: (t: Int, d: Double)?
+        for t in 0..<part.render.triangleCount {
+            guard let tri = OffsetFaceKit.triangle(t, in: part.render) else { continue }
+            let d = simd_distance(tri.centroid, onRound)
+            if nearest.map({ d < $0.d }) ?? true { nearest = (t, d) }
+        }
+        let seed = try XCTUnwrap(nearest?.t)
+        let region = try XCTUnwrap(FaceTopology.smoothRegion(in: part.render, seedTriangle: seed))
+        let tri = try XCTUnwrap(OffsetFaceKit.triangle(seed, in: part.render))
+        let curved = OffsetFaceKit.Target(
+            triangles: [seed] + region.triangles.filter { $0 != seed },
+            samplePoint: tri.centroid, normal: tri.normal,
+            surface: .curved, signature: nil, thickness: nil)
+
+        let index = try XCTUnwrap(OCCTKernel.nearestFaceIndex(
+            rounded, to: curved.samplePoint, tolerance: OCCTKernel.matchTolerance(for: rounded)))
+        let signature = try XCTUnwrap(OCCTKernel.faceInfo(rounded)
+            .first { $0.index == index }?.signature)
+        guard case let .cylindrical(radius) = signature.kind else {
+            return XCTFail("the kernel face under the round is its cylinder")
+        }
+        let upgraded = OffsetFaceKit.cylinder(upgrading: curved, radius: radius,
+                                              signature: signature, in: part.render)
+        XCTAssertEqual(upgraded.surface, .cylinder(radius: 2, convex: true))
+        XCTAssertNotNil(upgraded.signature, "recordable as a feature now")
+        XCTAssertEqual(upgraded.distanceTypes, [.offset, .radius, .diameter])
+    }
+
+    func testAHoleWallUpgradedFromTheKernelStaysConcave() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let hole = try holeTarget(in: drilled)
+        var curved = hole
+        curved.surface = .curved
+        curved.signature = nil
+        let upgraded = OffsetFaceKit.cylinder(
+            upgrading: curved, radius: 2, signature: try XCTUnwrap(hole.signature),
+            in: drilled.render)
+        XCTAssertEqual(upgraded.surface, .cylinder(radius: 2, convex: false))
+    }
 }

@@ -4861,12 +4861,7 @@ final class EditorViewModel {
         } else {
             return false
         }
-        var points: [SIMD3<Double>] = []
-        points.reserveCapacity(triangles.count * 3)
-        for t in triangles {
-            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
-        }
-        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points) else {
+        guard let id = blendFeature(body: body, triangles: triangles, seedTriangle: seedTriangle) else {
             return false
         }
         return beginBlendEdit(id)
@@ -8588,20 +8583,27 @@ final class EditorViewModel {
                 return
             }
 
-            // A fillet's round or a chamfer's bevel reopens that feature with
-            // its edges and drag handle, so its size changes in place. Before
-            // the cylinder test: a fillet on a box IS a cylindrical face.
-            if beginBlendEditFromFace(body: body, seedTriangle: hit.triangleIndex) {
-                return
-            }
-
             // Offset Face (spec §4.2) — Shapr3D's tool for a picked face. An
             // analytic body offsets any face it can pick, planar or curved:
             // the face moves along its normal, the neighbours extend or trim,
             // tangent faces come along, and there is no Boolean. Extrude is
             // one switch away in the bar. A mesh body has no surfaces to
-            // offset and keeps the push/pull below.
-            if let context = offsetFaceContext(body: body, seedTriangle: hit.triangleIndex) {
+            // offset and keeps the push/pull below. A fillet's round opens on
+            // its Radius (the fillet resizes in place), Offset one menu away;
+            // a chamfer's bevel offsets like any flat face.
+            let offsetContext = offsetFaceContext(body: body, seedTriangle: hit.triangleIndex)
+
+            // A fillet's round or a chamfer's bevel that Offset Face cannot
+            // take (a mesh body; a round no `FaceSignature` describes, which
+            // could not be recorded) reopens that feature with its edges and
+            // drag handle, so its size still changes in place. Before the
+            // cylinder test: a fillet on a box IS a cylindrical face.
+            if offsetContext?.offsetTargets.first?.signature == nil,
+               beginBlendEditFromFace(body: body, seedTriangle: hit.triangleIndex) {
+                return
+            }
+
+            if let context = offsetContext {
                 toolContext = context
                 faceMoveActive = false
                 faceScaleActive = false
@@ -10078,6 +10080,14 @@ final class EditorViewModel {
                 isDiameter: true, symmetric: false
             )
         }
+        if context.isOffsetFace, context.offsetTargets.count == 1,
+           context.offsetTargets[0].editsFilletRadius(context.offsetDistanceType),
+           let radius = offsetFaceDisplayValue {
+            // A fillet's Radius reads as the radius (Shapr3D: "R13 mm").
+            return ExtrudeArrowLabel(
+                world: mid, text: "R " + unit.compactLengthString(fromMM: radius),
+                isDiameter: false, symmetric: false, hasExtent: false)
+        }
         if context.isOffsetFace {
             // Signed: in or out of the solid is the whole point of an offset.
             return ExtrudeArrowLabel(
@@ -10612,7 +10622,7 @@ final class EditorViewModel {
     /// along the outward normal there.
     private func offsetFaceContext(body: Body, seedTriangle: Int) -> ToolContext? {
         guard OCCTKernel.useOCCTAsSourceOfTruth, body.brep != nil,
-              let target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
+              let target = offsetFaceTarget(body: body, seedTriangle: seedTriangle)
         else { return nil }
         var context: ToolContext
         if target.surface == .planar,
@@ -10629,7 +10639,64 @@ final class EditorViewModel {
                 faceTriangles: target.triangles, curvedRegion: true, kind: .extrude(distance: 0))
         }
         context.offsetTargets = [target]
+        context.offsetDistanceType = target.defaultDistanceType
         return context
+    }
+
+    /// The face under `seedTriangle` as an Offset Face target. The mesh says
+    /// which face was picked; the B-rep says what surface it is when the
+    /// mesh cannot (a fillet's round cut at a slant by a neighbouring chamfer
+    /// fits no cylinder, but OCCT knows it is one). A fillet's round also
+    /// carries the Fillet that made it, so the bar can offer its Radius.
+    private func offsetFaceTarget(body: Body, seedTriangle: Int) -> OffsetFaceKit.Target? {
+        guard var target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
+        else { return nil }
+        if target.surface == .curved, let brep = body.brep,
+           let index = OCCTKernel.nearestFaceIndex(
+               brep, to: target.samplePoint, tolerance: OCCTKernel.matchTolerance(for: brep)),
+           let signature = OCCTKernel.faceInfo(brep).first(where: { $0.index == index })?.signature,
+           case let .cylindrical(radius) = signature.kind {
+            target = OffsetFaceKit.cylinder(upgrading: target, radius: radius,
+                                            signature: signature, in: body.render)
+        }
+        if case .cylinder(_, true) = target.surface,
+           let id = blendFeature(body: body, triangles: target.triangles, seedTriangle: seedTriangle),
+           case .fillet = session.document.features.node(id)?.kind {
+            target.fillet = id
+        }
+        return target
+    }
+
+    /// The fillet or chamfer of `body` that made the face made of
+    /// `triangles`. The face's kernel name says so exactly (its creator is
+    /// the blend that minted it); the distance test in
+    /// `FeatureGraph.blendFeature` is the fallback for an unnamed face, and
+    /// misses a round that runs on past its edge's end (into a chamfer).
+    private func blendFeature(body: Body, triangles: [Int], seedTriangle: Int) -> FeatureID? {
+        let graph = session.document.features
+        if let name = mintElementName(body: body, triangle: seedTriangle) {
+            var creators = [name.creator]
+            if case let .opFace(operation, _, _) = name.source { creators.append(operation) }
+            for id in creators {
+                switch graph.node(id)?.kind {
+                case let .fillet(ref, _, _) where ref.bodyID == body.id,
+                     let .chamfer(ref, _, _) where ref.bodyID == body.id:
+                    if graph.index(of: id).map({ $0 < (graph.rollbackIndex ?? graph.nodes.count) }) == true,
+                       graph.node(id)?.suppressed == false {
+                        return id
+                    }
+                default:
+                    continue
+                }
+            }
+        }
+        let mesh = body.render
+        var points: [SIMD3<Double>] = []
+        points.reserveCapacity(triangles.count * 3)
+        for t in triangles {
+            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+        }
+        return graph.blendFeature(forBody: body.id, facePoints: points)
     }
 
     /// An additive tap (Shift, or the multi-select chip) while Offset Face is
@@ -10640,7 +10707,7 @@ final class EditorViewModel {
         guard case .faceSelected(let bodyID) = mode, var context = toolContext,
               context.isOffsetFace, hit.bodyID == bodyID,
               let body = session.document.body(with: bodyID),
-              let target = OffsetFaceKit.target(in: body.render, seedTriangle: hit.triangleIndex)
+              let target = offsetFaceTarget(body: body, seedTriangle: hit.triangleIndex)
         else { return false }
         let picked = Set(target.triangles)
         if let index = context.offsetTargets.firstIndex(where: { Set($0.triangles) == picked }) {
@@ -10689,7 +10756,17 @@ final class EditorViewModel {
     func setOffsetDistanceType(_ type: OffsetFaceKit.DistanceType) {
         guard var context = toolContext, context.offsetDistanceType != type,
               context.offsetDistanceTypes.contains(type) else { return }
+        let reshapes = context.offsetTargets.count == 1
+            && (context.offsetTargets[0].editsFilletRadius(type)
+                || context.offsetTargets[0].editsFilletRadius(context.offsetDistanceType))
         context.offsetDistanceType = type
+        // A fillet's Radius and Offset build different shapes from the same
+        // drag: rebuild the preview instead of only relabelling the number.
+        if reshapes {
+            context.preview = nil
+            offsetFaceRefusal = nil
+            rebuildToolPreview(&context)
+        }
         toolContext = context
     }
 
@@ -10737,6 +10814,26 @@ final class EditorViewModel {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         let local = distance / max(source.transform.scale, 1e-6)
+        if let edit = filletRadiusEdit(context, localDistance: local) {
+            // Radius on a fillet's round: the whole history with the fillet at
+            // its new radius, so the round stays tangent to its neighbours and
+            // later features come along.
+            switch edit {
+            case let .failure(error):
+                return .failure(error)
+            case let .success((featureID, kind)):
+                guard let bodies = session.previewBodies(editing: featureID, to: kind),
+                      let rebuilt = bodies.first(where: { $0.id == sourceID }) else {
+                    return .failure(.kernelRefused(L("the fillet could not be rebuilt at this radius")))
+                }
+                var body = Body(id: id, name: rebuilt.name, transform: rebuilt.transform,
+                                primitive: nil, render: rebuilt.render, revision: revision)
+                body.brep = rebuilt.brep
+                body.material = rebuilt.material
+                body.faceMaterials = rebuilt.faceMaterials
+                return .success(body)
+            }
+        }
         // Only the commit (which builds the Euclid copy) captures a refusal.
         switch OCCTKernel.offsetFacesResult(
             brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
@@ -10761,14 +10858,52 @@ final class EditorViewModel {
         }
     }
 
+    /// The Fillet and its edited kind when the bar's Radius is resizing a
+    /// fillet's round (nil in every other case): the round's new radius is
+    /// the fillet's. A radius of zero or less is refused with Shapr3D's
+    /// reason. `localDistance` is the arrow's offset in body-local mm.
+    private func filletRadiusEdit(_ context: ToolContext, localDistance: Double)
+        -> Result<(FeatureID, FeatureKind), OCCTOpError>? {
+        guard context.offsetTargets.count == 1,
+              let target = context.offsetTargets.first,
+              target.editsFilletRadius(context.offsetDistanceType),
+              let featureID = target.fillet,
+              case let .fillet(bodyRef, edges, _)? = session.document.features.node(featureID)?.kind
+        else { return nil }
+        guard let radius = OffsetFaceKit.value(for: localDistance, type: .radius, target: target),
+              radius > 1e-6 else {
+            return .failure(.kernelRefused(L("the blend radius must have a positive value")))
+        }
+        return .success((featureID, .fillet(body: bodyRef, edges: edges, radius: Expr(value: radius))))
+    }
+
     /// Commit Offset Face: replace the body with the offset solid and, on a
     /// feature-owned body whose picked faces all have a signature, record an
-    /// `.offsetFace` node so it replays after an upstream edit.
+    /// `.offsetFace` node so it replays after an upstream edit. Radius on a
+    /// fillet's round edits that fillet instead.
     private func commitOffsetFace(_ context: ToolContext, distance: Double) {
         guard abs(distance) > 1e-4,
               let sourceID = context.sourceBody,
               let source = session.document.body(with: sourceID) else {
             cancelTool()
+            return
+        }
+        // Radius on a fillet's round: change the fillet itself and let the
+        // rebuild produce the geometry, as a reopened fillet's Apply does — a
+        // replaced body plus an Offset Face node would put a second, frozen
+        // copy of the round on top of the fillet.
+        if let edit = filletRadiusEdit(context, localDistance: distance / max(source.transform.scale, 1e-6)) {
+            switch edit {
+            case let .failure(error):
+                reportFailure(L("The fillet could not be resized: \(error.message)."))
+            case let .success((featureID, kind)):
+                prepareForHistoryChange()
+                toolContext = nil
+                session.editFeature(featureID, to: kind)
+                session.save()
+                mode = .selected(source.id)
+                selection = [source.id]
+            }
             return
         }
         // A feature-owned body is rebuilt from its history on every upstream
