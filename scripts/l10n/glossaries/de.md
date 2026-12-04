@@ -1,4 +1,4 @@
-# OpenShape 3D – Glossar Englisch → Deutsch (de)
+# Modlr – Glossar Englisch → Deutsch (de)
 
 Verbindliche Terminologie für App, Web-App und Website. Quellen: deutsche Fassungen von Autodesk Fusion, SolidWorks, Onshape, Shapr3D und FreeCAD sowie Apples deutsche iOS-/macOS-Terminologie für Standardelemente der Oberfläche.
 
