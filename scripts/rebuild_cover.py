@@ -34,7 +34,7 @@ Extrusion 04 (the spline-profile engraving — splines DO become profiles
 since 2026-09-01, but the recipe's control points were never extracted
 into this script; the source archive is not on this machine).
 
-Run against a live DEBUG app (see .claude/skills/drive-openshape3d/);
+Run against a live DEBUG app (see docs/AGENT_CONTROL.md);
 port from OS3D_PORT (default 8787 — this repo's newer machines may need
 8899, see NEXT.md §1).
 """
