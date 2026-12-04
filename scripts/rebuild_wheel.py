@@ -6,7 +6,7 @@ the model that found all three of the bugs the endpoint shipped with. Geometry
 comes from that tutorial model's own recipe, extracted with
 `scripts/model_extract.py` and converted from metres to mm.
 
-Run it against a live DEBUG app (see .claude/skills/drive-openshape3d/):
+Run it against a live DEBUG app (see docs/AGENT_CONTROL.md):
 
     SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 \
       xcrun simctl launch <udid> com.laan.labs.openshape3d
