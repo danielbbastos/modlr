@@ -27,7 +27,7 @@ import json, math, os, subprocess, sys, time, urllib.error, urllib.request
 
 BASE = f"http://127.0.0.1:{os.environ.get('OS3D_PORT', '8899')}"
 SIM = os.environ.get("OS3D_SIM", "53EC071E-7864-4E5C-81A1-27129A04287A")
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer"
 IN3 = 25.4 ** 3
 LEDGER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results.jsonl")

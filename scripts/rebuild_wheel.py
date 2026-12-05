@@ -9,7 +9,7 @@ comes from that tutorial model's own recipe, extracted with
 Run it against a live DEBUG app (see docs/AGENT_CONTROL.md):
 
     SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 \
-      xcrun simctl launch <udid> com.laan.labs.openshape3d
+      xcrun simctl launch <udid> pt.tachyon.modlr
     python3 scripts/rebuild_wheel.py
 
 EXPECTED, and worth checking rather than eyeballing the render:
