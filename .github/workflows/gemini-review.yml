@@ -85,12 +85,23 @@ jobs:
 
       - name: Load review prompt
         id: prompt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          changed_files=$(gh pr view "${{ steps.pr.outputs.number }}" --repo "${{ github.repository }}" --json files --jq '[.files[].path] | join("\n")' | head -n 60)
           {
             echo "body<<EOF_REVIEW_PROMPT"
             echo "REPO: ${{ github.repository }}"
             echo "PR NUMBER: ${{ steps.pr.outputs.number }}"
             echo "COMMIT SHA: ${{ steps.pr.outputs.head_sha }}"
+            echo ""
+            echo "Changed files (up to 60):"
+            echo "$changed_files"
+            echo ""
+            echo 'Runtime budget notes:'
+            echo '- Stay concise and finish in as few turns as possible (target 2-4 tool calls) to stay within Gemini Free Tier RPM/TPM limits.'
+            echo '- Never read docs/STATUS_AND_NEXT_STEPS.md in full (it is >500 KB); inspect only specific lines or hunks if needed.'
+            echo '- If the PR diff is large (many renamed/asset/localization files), filter gh pr diff to code, script, and workflow files or read specific changed files rather than loading the entire raw diff into context.'
             echo ""
             cat .github/claude-review-prompt.md
             echo "EOF_REVIEW_PROMPT"
@@ -109,7 +120,7 @@ jobs:
           settings: |-
             {
               "model": {
-                "maxSessionTurns": 25
+                "maxSessionTurns": 15
               },
               "tools": {
                 "core": [
