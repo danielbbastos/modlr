@@ -34,7 +34,7 @@ Enter a sketch by double-tapping a face, hovering it and pressing Space, or
 selecting it and choosing Sketch. Tools sit on the left, and a **permanently
 visible constraint rail** on the right.
 
-![Sketch palette](screenshots/shapr3d/g8-sketch-palette.png)
+![Sketch palette](../../screenshots/shapr3d/g8-sketch-palette.png)
 
 Line (L), Arc (A), **Spline (I** — Fit or Control), Rectangle (R, with a
 **subtype**: Center / Diagonal / 3-Point), Circle (C), Ellipse, Polygon, Offset
@@ -44,18 +44,18 @@ go; fully constrained geometry turns green.
 While dragging, **both** of a rectangle's dimensions read live, each with its
 own drag arrows:
 
-![Live dimensions during the drag](screenshots/shapr3d/live-both-dims.png)
+![Live dimensions during the drag](../../screenshots/shapr3d/live-both-dims.png)
 
 Tapping a dimension opens a type-in field carrying a **unit selector and a
 calculator button**:
 
-![Type-in field with unit selector](screenshots/shapr3d/g6-unit-field.png)
+![Type-in field with unit selector](../../screenshots/shapr3d/g6-unit-field.png)
 
 And the behaviour this pass exists for — after committing, the dimension
 **stays on the canvas**, witness lines and arrowheads intact, as the cursor
 moves away toward Exit Sketching:
 
-![Dimension persists after commit](screenshots/shapr3d/g1-dimension-persists.png)
+![Dimension persists after commit](../../screenshots/shapr3d/g1-dimension-persists.png)
 
 Its visibility is a setting, `Overlay.SketchingSubMenu.ConstraintSettings.Visibility`:
 **"Constraint & Locked Dimension Visibility"** — *Always Show Constraints*,
@@ -64,12 +64,12 @@ Its visibility is a setting, `Overlay.SketchingSubMenu.ConstraintSettings.Visibi
 The constraint rail carries all nine logical constraints, each hotkeyed, plus
 Disconnect, Lock, Make Construction and Constraint Settings:
 
-![Constraint rail](screenshots/shapr3d/g7-constraint-rail.png)
+![Constraint rail](../../screenshots/shapr3d/g7-constraint-rail.png)
 
 When a selection admits more than one dimension, an adaptive menu offers the
 choice rather than picking for you:
 
-![Adaptive dimension menu](screenshots/shapr3d/g2-adaptive-menu.png)
+![Adaptive dimension menu](../../screenshots/shapr3d/g2-adaptive-menu.png)
 
 ## Gaps against openshape3d
 
@@ -139,7 +139,7 @@ tap Exit Sketching.
 
 | Inside the sketch | After Exit Sketching |
 |---|---|
-| ![](screenshots/openshape3d/dimension-inside-sketch.png) | ![](screenshots/openshape3d/dimension-after-exit.png) |
+| ![](../../screenshots/openshape3d/dimension-inside-sketch.png) | ![](../../screenshots/openshape3d/dimension-after-exit.png) |
 
 The right-hand frame is the one that matters: the palette has returned to body
 mode (Sketch / Modify / Transform / Combine …), so the sketch really is closed —
@@ -152,7 +152,7 @@ text, so the regression cannot come back silently.
 A circle used to read `Ø40` while you dragged it out and then commit to a bare
 `20 mm`. It now commits to a diameter, with the leader on the badge:
 
-![Circle dimensioned as a diameter](screenshots/openshape3d/circle-diameter-badge.png)
+![Circle dimensioned as a diameter](../../screenshots/openshape3d/circle-diameter-badge.png)
 
 Pinned by `DimensionUITests.testCircleDiameterDimensionDrivesGeometry`, which
 types 10, asserts the solved radius is 5, and asserts the badge reads `Ø10 mm`.
@@ -162,7 +162,7 @@ types 10, asserts the solved radius is 5, and asserts the badge reads `Ø10 mm`.
 Shapr3D does not put the system keyboard in front of a dimension — it opens a
 compact pad next to the value. openshape3d now does the same:
 
-![The numeric keypad](screenshots/openshape3d/numeric-keypad.png)
+![The numeric keypad](../../screenshots/openshape3d/numeric-keypad.png)
 
 `NumericKeypad` is a plain text editor over a `Binding<String>` and knows nothing
 about sketches, so any numeric field can adopt it. What each group does:
