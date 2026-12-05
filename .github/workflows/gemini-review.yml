@@ -104,11 +104,12 @@ jobs:
           GEMINI_CLI_TRUST_WORKSPACE: "true"
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
           prompt: ${{ steps.prompt.outputs.body }}
           settings: |-
             {
               "model": {
-                "maxSessionTurns": 50
+                "maxSessionTurns": 25
               },
               "tools": {
                 "core": [
@@ -116,10 +117,7 @@ jobs:
                   "list_directory",
                   "search_file_content",
                   "glob",
-                  "run_shell_command(git)",
-                  "run_shell_command(rg)",
-                  "run_shell_command(grep)",
-                  "run_shell_command(gh)"
+                  "run_shell_command"
                 ]
               }
             }
