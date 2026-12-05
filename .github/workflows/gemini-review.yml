@@ -48,7 +48,11 @@ jobs:
       GIT_LFS_SKIP_SMUDGE: "1"
     steps:
       - name: Log trigger reason
-        run: echo "Running Gemini PR review (${{ inputs.trigger_reason || 'manual dispatch' }}) for PR #${{ inputs.pr_number }}"
+        env:
+          TRIGGER_REASON: ${{ inputs.trigger_reason || 'manual dispatch' }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          echo "Running Gemini PR review (${TRIGGER_REASON}) for PR #${PR_NUMBER}"
 
       - name: Fail if Gemini API key is missing
         if: env.HAS_GEMINI_KEY != 'true'
