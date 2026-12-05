@@ -427,8 +427,17 @@ def relaunch_fresh():
     # (any simulator) keeps the relaunched app from binding, and a fresh
     # document there would otherwise pass for ours (found 2026-09-16, when
     # a problem was built and ledgered in another simulator's app).
+    if launched.returncode != 0:
+        raise RuntimeError(
+            f"simctl launch {BUNDLE} failed on {SIM} (exit {launched.returncode}): "
+            f"{(launched.stderr or launched.stdout).strip()}"
+        )
     tail = launched.stdout.strip().rsplit(":", 1)[-1].strip()
     pid = int(tail) if tail.isdigit() else None
+    if pid is None:
+        raise RuntimeError(
+            f"simctl launch {BUNDLE} on {SIM} did not return a PID: {launched.stdout.strip()!r}"
+        )
     other = None
     for _ in range(40):
         time.sleep(0.5)
