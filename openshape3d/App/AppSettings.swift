@@ -131,7 +131,7 @@ nonisolated enum NavigationPreset: String, CaseIterable, Codable, Sendable {
 
     var title: String {
         switch self {
-        case .shapr3d: return L("OpenShape3D")
+        case .shapr3d: return L("Modlr")
         case .solidworks: return L("SOLIDWORKS")
         case .fusion: return L("Fusion")
         case .onshape: return L("Onshape")
